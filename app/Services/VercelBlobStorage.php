@@ -59,7 +59,10 @@ class VercelBlobStorage
 
         if (!$this->isBlobUrl($location, $access)) {
             $disk = $access === 'public' ? 'public' : 'local';
-            Storage::disk($disk)->delete($location);
+            $filesystem = Storage::disk($disk);
+            if (!$filesystem->delete($location) && $filesystem->exists($location)) {
+                throw new RuntimeException('The stored file could not be deleted.');
+            }
 
             return;
         }

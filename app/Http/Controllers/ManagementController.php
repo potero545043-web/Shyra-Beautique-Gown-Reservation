@@ -16,6 +16,7 @@ use App\Models\MaintenanceRecord;
 use App\Models\Payment;
 use App\Models\Penalty;
 use App\Models\Reservation;
+use App\Models\ReservationIdentityReview;
 use App\Models\SystemSetting;
 use App\Models\User;
 use App\Services\ReservationCart;
@@ -322,6 +323,7 @@ class ManagementController extends Controller
                     'amount_paid' => 0,
                     'balance' => $total,
                     'status' => 'pending',
+                    'identity_verification_status' => 'not_required',
                     'measurements' => $measurements ?: null,
                     'government_id_photo_path' => $idPath,
                     'agreement_version' => CustomerReservationController::AGREEMENT_VERSION,
@@ -692,6 +694,8 @@ class ManagementController extends Controller
             'gownRelease',
             'gownReturn',
             'penalties',
+            'identityReviewer',
+            'identityReviews.reviewer',
         ]);
 
         return view('management.reservation-show', [
@@ -715,6 +719,12 @@ class ManagementController extends Controller
             'pickup_date' => ['sometimes', 'required', 'date'],
             'return_date' => ['sometimes', 'required', 'date', 'after_or_equal:pickup_date'],
         ]);
+        if ($data['status'] === 'confirmed'
+            && ! in_array($reservation->identity_verification_status, ['verified', 'not_required'], true)) {
+            throw ValidationException::withMessages([
+                'status' => 'Verify the customer identity submission before confirming this online reservation.',
+            ]);
+        }
         if (isset($data['pickup_date'], $data['return_date'])) {
             $pickupDate = Carbon::parse($data['pickup_date'])->startOfDay();
             $returnDate = Carbon::parse($data['return_date'])->startOfDay();
@@ -779,6 +789,40 @@ class ManagementController extends Controller
         }
 
         return back()->with('success', 'Reservation status updated.');
+    }
+
+    public function reviewIdentity(Request $request, Reservation $reservation)
+    {
+        abort_unless(in_array($request->user()->role, ['owner', 'employee'], true), 403);
+        abort_if($reservation->customer()->where('user_id', $request->user()->id)->exists(), 403, 'Customers cannot review their own identity submission.');
+        abort_unless(in_array($reservation->identity_verification_status, ['pending', 'requires_resubmission'], true), 422, 'This identity submission is not open for review.');
+        abort_unless($reservation->government_id_photo_path && $reservation->customer_selfie_photo_path, 422, 'Both private identity images must be available before review.');
+
+        $data = $request->validate([
+            'status' => ['required', Rule::in(['verified', 'rejected', 'requires_resubmission'])],
+            'reason' => ['required_if:status,rejected,requires_resubmission', 'nullable', 'string', 'max:1000'],
+        ], [
+            'reason.required_if' => 'Explain why the identity submission is rejected or needs new images.',
+        ]);
+
+        DB::transaction(function () use ($request, $reservation, $data) {
+            $locked = Reservation::whereKey($reservation->id)->lockForUpdate()->firstOrFail();
+            abort_unless(in_array($locked->identity_verification_status, ['pending', 'requires_resubmission'], true), 422, 'This identity submission has already been reviewed.');
+            $locked->update([
+                'identity_verification_status' => $data['status'],
+                'identity_reviewer_id' => $request->user()->id,
+                'identity_reviewed_at' => now(),
+                'identity_review_reason' => $data['reason'] ?? null,
+            ]);
+            ReservationIdentityReview::create([
+                'reservation_id' => $locked->id,
+                'reviewer_id' => $request->user()->id,
+                'status' => $data['status'],
+                'reason' => $data['reason'] ?? null,
+            ]);
+        });
+
+        return back()->with('success', 'Customer identity verification updated.');
     }
 
     public function customers(Request $request)
@@ -957,8 +1001,12 @@ class ManagementController extends Controller
     public function collateralPhoto(Request $request, Reservation $reservation, string $type)
     {
         abort_unless(in_array($request->user()->role, ['owner', 'employee'], true), 403);
-        abort_unless(in_array($type, ['digital', 'physical'], true), 404);
-        $path = $type === 'physical' ? $reservation->physical_id_photo_path : $reservation->government_id_photo_path;
+        abort_unless(in_array($type, ['digital', 'physical', 'selfie'], true), 404);
+        $path = match ($type) {
+            'physical' => $reservation->physical_id_photo_path,
+            'selfie' => $reservation->customer_selfie_photo_path,
+            default => $reservation->government_id_photo_path,
+        };
 
         return app(VercelBlobStorage::class)->privateFileResponse($path);
     }

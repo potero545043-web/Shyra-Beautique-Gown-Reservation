@@ -39,6 +39,8 @@ beforeEach(function () {
         'payment_amount' => '600.00',
         'agreement_accepted' => '1',
         'government_id' => UploadedFile::fake()->image('government-id.jpg'),
+        'customer_selfie' => UploadedFile::fake()->image('customer-selfie.jpg'),
+        'identity_consent' => '1',
     ];
 });
 
@@ -292,7 +294,7 @@ it('renders only the required reservation fields from the paper', function () {
         ->getContent();
 
     expect(strpos($reservationHtml, '<span class="sb-kicker">STEP 3</span>'))
-        ->toBeLessThan(strpos($reservationHtml, 'Live photo of valid physical government ID'));
+        ->toBeLessThan(strpos($reservationHtml, 'Government-Issued ID'));
 
     $this->actingAs($this->customerUser)
         ->withSession(['reservation_cart' => [$this->gown->id]])

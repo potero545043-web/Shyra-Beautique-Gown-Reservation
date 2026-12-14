@@ -122,6 +122,9 @@
                                                             'returned' => ['returned', 'completed'],
                                                             default => [$reservation->status],
                                                         };
+                                                        if (!in_array($reservation->identity_verification_status, ['verified', 'not_required'], true)) {
+                                                            $statusChoices = array_values(array_diff($statusChoices, ['confirmed']));
+                                                        }
                                                     @endphp
                                                     <label>Status
                                                         <select name="status">
@@ -133,6 +136,9 @@
                                                             @endforeach
                                                         </select>
                                                     </label>
+                                                    @if(in_array($reservation->identity_verification_status, ['pending', 'rejected', 'requires_resubmission'], true))
+                                                        <small>Identity verification must be completed on the reservation details page before confirmation.</small>
+                                                    @endif
                                                     <label>Staff note
                                                         <input name="admin_notes" placeholder="Optional note"
                                                             value="{{ $reservation->admin_notes }}">

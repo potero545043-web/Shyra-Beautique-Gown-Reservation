@@ -45,6 +45,7 @@ Route::middleware(['auth', 'role:owner'])
         Route::get('/reservations/{reservation}', [ManagementController::class, 'reservationDetails'])->name('reservations.show');
         Route::post('/reservations', [ManagementController::class, 'storeEmployeeReservation'])->name('reservations.store');
         Route::patch('/reservations/{reservation}', [ManagementController::class, 'updateReservation'])->name('reservations.update');
+        Route::post('/reservations/{reservation}/identity-verification', [ManagementController::class, 'reviewIdentity'])->name('reservations.identity-review');
         Route::get('/rentals', [ManagementController::class, 'rentals'])->name('rentals');
         Route::post('/rentals/{reservation}/release', [ManagementController::class, 'releaseGown'])->name('rentals.release');
         Route::post('/rentals/{reservation}/return', [ManagementController::class, 'returnGown'])->name('rentals.return');
@@ -131,6 +132,7 @@ Route::middleware(['auth', 'role:employee'])
         Route::get('/reservations/{reservation}', [ManagementController::class, 'reservationDetails'])->name('reservations.show');
         Route::post('/reservations', [ManagementController::class, 'storeEmployeeReservation'])->name('reservations.store');
         Route::patch('/reservations/{reservation}', [ManagementController::class, 'updateReservation'])->name('reservations.update');
+        Route::post('/reservations/{reservation}/identity-verification', [ManagementController::class, 'reviewIdentity'])->name('reservations.identity-review');
 
         // Rentals & returns
         Route::get('/rentals', [ManagementController::class, 'rentals'])->name('rentals');
@@ -184,6 +186,7 @@ Route::middleware(['auth', 'role:customer'])
         Route::get('/reservations', [CustomerDashboardController::class, 'reservations'])->name('reservations');
         Route::get('/reservations/{reservation}', [CustomerDashboardController::class, 'showReservation'])->name('reservations.show');
         Route::patch('/reservations/{reservation}/cancel', [CustomerDashboardController::class, 'cancelReservation'])->name('reservations.cancel');
+        Route::post('/reservations/{reservation}/identity-resubmission', [CustomerDashboardController::class, 'resubmitIdentity'])->name('reservations.identity-resubmission');
         Route::post('/reservations/{reservation}/payments', [CustomerDashboardController::class, 'submitPayment'])->name('reservations.payments.store');
         Route::get('/notifications', [CustomerNotificationController::class, 'index'])->name('notifications');
         Route::post('/notifications/read-all', [CustomerNotificationController::class, 'markAllRead'])->name('notifications.read-all');

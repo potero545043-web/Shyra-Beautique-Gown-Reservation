@@ -39,6 +39,7 @@ beforeEach(function () {
         'grand_total' => 2500,
         'balance' => 2500,
         'status' => 'pending',
+        'identity_verification_status' => 'not_required',
     ]);
     $this->reservation->items()->create([
         'gown_id' => $this->gown->id,

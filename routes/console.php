@@ -11,3 +11,7 @@ Artisan::command('inspire', function () {
 Schedule::command('app:send-reservation-reminders')
     ->dailyAt('09:00')
     ->withoutOverlapping();
+
+Schedule::command('reservations:prune-selfies')
+    ->dailyAt('02:30')
+    ->withoutOverlapping();

@@ -8,6 +8,7 @@ use App\Models\Customer;
 use App\Models\Gown;
 use App\Models\Payment;
 use App\Models\Reservation;
+use App\Models\ReservationIdentityReview;
 use App\Models\SystemSetting;
 use App\Services\ReservationCart;
 use App\Services\VacationAvailability;
@@ -271,7 +272,9 @@ class DashboardController extends Controller
             'waist' => ['nullable', 'numeric', 'min:0', 'max:300'],
             'hips' => ['nullable', 'numeric', 'min:0', 'max:300'],
             'government_id' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:4096'],
+            'customer_selfie' => ['required', 'image', 'mimes:jpg,jpeg,png', 'max:4096'],
             'agreement_accepted' => ['accepted'],
+            'identity_consent' => ['accepted'],
             'payment_method' => ['required', Rule::in(['cash'])],
             'payment_option' => ['required', Rule::in(['full', 'downpayment'])],
             'payment_amount' => ['required', 'numeric', 'gt:0'],
@@ -332,10 +335,17 @@ class DashboardController extends Controller
             'status' => 'active',
         ]);
 
-        $idPath = app(VercelBlobStorage::class)->store($request->file('government_id'), 'government-ids', 'private');
+        $privateStorage = app(VercelBlobStorage::class);
+        $idPath = $privateStorage->store($request->file('government_id'), 'government-ids', 'private');
+        try {
+            $selfiePath = $privateStorage->store($request->file('customer_selfie'), 'customer-selfies', 'private');
+        } catch (Throwable $exception) {
+            $privateStorage->delete($idPath, 'private');
+            throw $exception;
+        }
 
         try {
-            $reservation = DB::transaction(function () use ($request, $gowns, $customer, $user, $data, $measurements, $lateFeePerDay, $idPath) {
+            $reservation = DB::transaction(function () use ($request, $gowns, $customer, $user, $data, $measurements, $lateFeePerDay, $idPath, $selfiePath) {
                 if ($vacation = VacationAvailability::conflict($data['pickup_date'], $data['return_date'])) {
                     throw ValidationException::withMessages(['pickup_date' => 'Reservations are unavailable during our closure from '.$vacation->start_date->format('M d, Y').' through '.$vacation->end_date->format('M d, Y').'. Please choose dates outside this period.']);
                 }
@@ -392,7 +402,16 @@ class DashboardController extends Controller
                     'agreement_accepted_ip' => $request->ip(),
                     'payment_reference_number' => null,
                     'government_id_photo_path' => $idPath,
+                    'customer_selfie_photo_path' => $selfiePath,
+                    'identity_verification_status' => 'pending',
+                    'identity_consent_at' => now(),
                     'collateral_status' => 'not_received',
+                ]);
+
+                ReservationIdentityReview::create([
+                    'reservation_id' => $booking->id,
+                    'status' => 'pending',
+                    'reason' => null,
                 ]);
 
                 foreach ($lockedGowns as $gown) {
@@ -416,15 +435,16 @@ class DashboardController extends Controller
 
                 return $booking;
             });
-        } catch (QueryException $exception) {
-            app(VercelBlobStorage::class)->delete($idPath, 'private');
-            report($exception);
+        } catch (QueryException) {
+            $privateStorage->delete($idPath, 'private');
+            $privateStorage->delete($selfiePath, 'private');
 
             return back()->withInput()->withErrors([
                 'reservation' => 'We could not submit your reservation (RES-500). Your request was not saved. Please try again or contact the boutique.',
             ]);
         } catch (Throwable $exception) {
-            app(VercelBlobStorage::class)->delete($idPath, 'private');
+            $privateStorage->delete($idPath, 'private');
+            $privateStorage->delete($selfiePath, 'private');
             if ($exception instanceof ValidationException) {
                 throw $exception;
             }
@@ -466,7 +486,7 @@ class DashboardController extends Controller
     {
         $customer = Customer::where('user_id', auth()->id())->firstOrFail();
         abort_unless($reservation->customer_id === $customer->id, 404);
-        $reservation->load(['items.gown', 'payments', 'gownReturn', 'gownRelease', 'penalties', 'gownPurchases.gown', 'cancelledBy']);
+        $reservation->load(['items.gown', 'payments', 'gownReturn', 'gownRelease', 'penalties', 'gownPurchases.gown', 'cancelledBy', 'identityReviewer', 'identityReviews.reviewer']);
         $cancellationHistory = $reservation->status === 'cancelled'
             ? AuditLog::with('user')->where('description', 'like', '%'.$reservation->reservation_code.'%')->oldest()->get()
             : collect();
@@ -476,6 +496,85 @@ class DashboardController extends Controller
             'lifecycle' => $this->lifecycleFor($reservation),
             'cancellationHistory' => $cancellationHistory,
         ]);
+    }
+
+    public function resubmitIdentity(Request $request, Reservation $reservation)
+    {
+        $customer = Customer::where('user_id', $request->user()->id)->firstOrFail();
+        abort_unless($reservation->customer_id === $customer->id, 404);
+        abort_unless($reservation->identity_verification_status === 'requires_resubmission', 422, 'Identity images can only be changed when staff request resubmission.');
+
+        $data = $request->validate([
+            'government_id' => ['sometimes', 'nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:4096'],
+            'customer_selfie' => ['sometimes', 'nullable', 'image', 'mimes:jpg,jpeg,png', 'max:4096'],
+            'identity_consent' => ['accepted'],
+        ], [
+            'government_id.image' => 'Upload the government-issued ID as a JPG, PNG, or WEBP image no larger than 4 MB.',
+            'customer_selfie.image' => 'Upload the selfie as a JPG or PNG image no larger than 4 MB.',
+        ]);
+        if (! $request->hasFile('government_id') && ! $reservation->government_id_photo_path) {
+            throw ValidationException::withMessages(['government_id' => 'Upload a government-issued ID image.']);
+        }
+        if (! $request->hasFile('customer_selfie') && ! $reservation->customer_selfie_photo_path) {
+            throw ValidationException::withMessages(['customer_selfie' => 'Upload a customer selfie image.']);
+        }
+        if (! $request->hasFile('government_id') && ! $request->hasFile('customer_selfie')) {
+            throw ValidationException::withMessages(['government_id' => 'Choose at least one replacement image to resubmit.']);
+        }
+
+        $privateStorage = app(VercelBlobStorage::class);
+        $newIdPath = $request->hasFile('government_id')
+            ? $privateStorage->store($request->file('government_id'), 'government-ids', 'private')
+            : null;
+        try {
+            $newSelfiePath = $request->hasFile('customer_selfie')
+                ? $privateStorage->store($request->file('customer_selfie'), 'customer-selfies', 'private')
+                : null;
+        } catch (Throwable $exception) {
+            $privateStorage->delete($newIdPath, 'private');
+            throw $exception;
+        }
+
+        try {
+            $oldPaths = DB::transaction(function () use ($reservation, $request, $newIdPath, $newSelfiePath) {
+                $locked = Reservation::whereKey($reservation->id)->lockForUpdate()->firstOrFail();
+                abort_unless($locked->identity_verification_status === 'requires_resubmission', 422, 'This identity submission can no longer be changed.');
+                $oldPaths = [];
+                $updates = [
+                    'identity_verification_status' => 'pending',
+                    'identity_reviewer_id' => null,
+                    'identity_reviewed_at' => null,
+                    'identity_review_reason' => null,
+                    'identity_consent_at' => now(),
+                ];
+                if ($newIdPath) {
+                    $oldPaths[] = $locked->government_id_photo_path;
+                    $updates['government_id_photo_path'] = $newIdPath;
+                }
+                if ($newSelfiePath) {
+                    $oldPaths[] = $locked->customer_selfie_photo_path;
+                    $updates['customer_selfie_photo_path'] = $newSelfiePath;
+                }
+                $locked->update($updates);
+                ReservationIdentityReview::create([
+                    'reservation_id' => $locked->id,
+                    'status' => 'pending',
+                ]);
+
+                return array_filter($oldPaths);
+            });
+        } catch (Throwable $exception) {
+            $privateStorage->delete($newIdPath, 'private');
+            $privateStorage->delete($newSelfiePath, 'private');
+            throw $exception;
+        }
+
+        foreach ($oldPaths as $oldPath) {
+            $privateStorage->delete($oldPath, 'private');
+        }
+
+        return redirect()->route('customer.reservations.show', $reservation)
+            ->with('success', 'Replacement identity images submitted. Staff will review them before confirming your reservation.');
     }
 
     public function cancelReservation(Request $request, Reservation $reservation)

@@ -30,6 +30,73 @@
                     <div><small>BOOKED ON</small><b>{{ $reservation->created_at?->toFormattedDateString() ?? '—' }}</b></div>
                 </div>
 
+                <section class="sb-panel mt-6 p-5" aria-labelledby="identity-verification-title">
+                    <h3 id="identity-verification-title" class="sb-section-title">Customer identity verification</h3>
+                    <p><strong>Status:</strong> {{ ucfirst(str_replace('_', ' ', $reservation->identity_verification_status ?? 'not_required')) }}</p>
+                    @if($reservation->identity_reviewed_at)
+                        <p class="text-sm">Reviewed by {{ $reservation->identityReviewer?->name ?? 'Former staff member' }}
+                            on {{ $reservation->identity_reviewed_at->format('M d, Y g:i A') }}.</p>
+                    @endif
+                    @if($reservation->identity_review_reason)
+                        <p class="mt-2"><strong>Reviewer instructions:</strong> {{ $reservation->identity_review_reason }}</p>
+                    @endif
+
+                    @if($reservation->government_id_photo_path && $reservation->customer_selfie_photo_path)
+                        <div class="mt-4 grid gap-4 sm:grid-cols-2">
+                            <figure><figcaption class="mb-2 font-semibold">Government-Issued ID</figcaption>
+                                <a href="{{ route('reservations.collateral-photo', [$reservation, 'digital']) }}" target="_blank" rel="noopener">
+                                    <img class="max-h-96 w-full rounded-lg border object-contain" src="{{ route('reservations.collateral-photo', [$reservation, 'digital']) }}" alt="Private government-issued ID image">
+                                </a>
+                            </figure>
+                            <figure><figcaption class="mb-2 font-semibold">Customer Selfie</figcaption>
+                                <a href="{{ route('reservations.collateral-photo', [$reservation, 'selfie']) }}" target="_blank" rel="noopener">
+                                    <img class="max-h-96 w-full rounded-lg border object-contain" src="{{ route('reservations.collateral-photo', [$reservation, 'selfie']) }}" alt="Private customer selfie">
+                                </a>
+                            </figure>
+                        </div>
+                    @else
+                        <p class="mt-2 text-sm">This reservation has no online identity images to review.</p>
+                    @endif
+
+                    @if(in_array($reservation->identity_verification_status, ['pending', 'requires_resubmission'], true)
+                        && $reservation->government_id_photo_path && $reservation->customer_selfie_photo_path)
+                        <div class="mt-5 grid gap-3 sm:grid-cols-3">
+                            <form method="POST" action="{{ route($base.'.reservations.identity-review', $reservation) }}">
+                                @csrf
+                                <input type="hidden" name="status" value="verified">
+                                <button class="sb-small-btn" type="submit">Mark Verified</button>
+                            </form>
+                            <form method="POST" action="{{ route($base.'.reservations.identity-review', $reservation) }}" class="space-y-2">
+                                @csrf
+                                <input type="hidden" name="status" value="rejected">
+                                <label class="block">Rejection explanation<textarea class="w-full rounded-lg" name="reason" maxlength="1000" required></textarea></label>
+                                <button class="sb-small-btn" type="submit">Reject</button>
+                            </form>
+                            <form method="POST" action="{{ route($base.'.reservations.identity-review', $reservation) }}" class="space-y-2">
+                                @csrf
+                                <input type="hidden" name="status" value="requires_resubmission">
+                                <label class="block">What should the customer resubmit?<textarea class="w-full rounded-lg" name="reason" maxlength="1000" required></textarea></label>
+                                <button class="sb-small-btn" type="submit">Request Resubmission</button>
+                            </form>
+                        </div>
+                    @endif
+
+                    @if($reservation->identityReviews->isNotEmpty())
+                        <details class="mt-5">
+                            <summary class="cursor-pointer font-semibold">Verification history</summary>
+                            <ol class="mt-3 space-y-2 text-sm">
+                                @foreach($reservation->identityReviews as $review)
+                                    <li><strong>{{ ucfirst(str_replace('_', ' ', $review->status)) }}</strong>
+                                        · {{ $review->created_at->format('M d, Y g:i A') }}
+                                        @if($review->reviewer) by {{ $review->reviewer->name }} @endif
+                                        @if($review->reason) — {{ $review->reason }} @endif
+                                    </li>
+                                @endforeach
+                            </ol>
+                        </details>
+                    @endif
+                </section>
+
                 @if($reservation->gownReturn)
                     <section id="return-details" class="sb-return-recorded-panel" role="status">
                         <h3>Return details</h3>

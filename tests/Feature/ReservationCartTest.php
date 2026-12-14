@@ -143,6 +143,8 @@ it('reserves only the selected gown from Reserve Now and preserves the bulk cart
             'pickup_date' => today()->addDays(2)->toDateString(),
             'return_date' => today()->addDays(3)->toDateString(),
             'government_id' => UploadedFile::fake()->image('government-id.jpg'),
+            'customer_selfie' => UploadedFile::fake()->image('customer-selfie.jpg'),
+            'identity_consent' => '1',
             'agreement_accepted' => '1',
             'payment_method' => 'cash',
             'payment_option' => 'downpayment',
@@ -203,7 +205,7 @@ it('reserves all staff cart gowns as one in-store reservation', function () {
         ->getContent();
 
     expect(strpos($wizardHtml, '<span class="sb-kicker">STEP 3</span>'))
-        ->toBeLessThan(strpos($wizardHtml, 'Live photo of valid physical government ID'));
+        ->toBeLessThan(strpos($wizardHtml, 'Government-Issued ID'));
 
     $this->actingAs($this->employeeUser)
         ->withSession(['staff_reservation_cart' => [$this->gownA->id, $this->gownB->id]])
@@ -285,7 +287,7 @@ it('lets owners add gowns to a separate cart and open the bulk reservation flow'
         ->getContent();
 
     expect(strpos($ownerWizardHtml, '<span class="sb-kicker">STEP 3</span>'))
-        ->toBeLessThan(strpos($ownerWizardHtml, 'Live photo of valid physical government ID'));
+        ->toBeLessThan(strpos($ownerWizardHtml, 'Government-Issued ID'));
 
     $this->actingAs($this->ownerUser)
         ->withSession(['owner_reservation_cart' => [$this->gownA->id]])

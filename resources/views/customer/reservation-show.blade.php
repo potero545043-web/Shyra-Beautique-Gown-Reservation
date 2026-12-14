@@ -112,6 +112,57 @@
                         @endif
 
                         @if($reservation->status !== 'cancelled')
+                            <section class="sb-confirm-group" aria-labelledby="identity-status-title">
+                                <h3 id="identity-status-title">Identity verification</h3>
+                                <p><strong>{{ ucfirst(str_replace('_', ' ', $reservation->identity_verification_status ?? 'not_required')) }}</strong></p>
+                                @if($reservation->identity_review_reason)
+                                    <p>{{ $reservation->identity_review_reason }}</p>
+                                @elseif($reservation->identity_verification_status === 'pending')
+                                    <p>Your government-issued ID and separate selfie are waiting for manual staff review. Your reservation is not identity-verified until staff approve it.</p>
+                                @elseif($reservation->identity_verification_status === 'verified')
+                                    <p>Your identity images have been reviewed by the boutique.</p>
+                                @endif
+                                @if($reservation->identity_reviewed_at)
+                                    <small>Last reviewed {{ $reservation->identity_reviewed_at->format('M d, Y g:i A') }}</small>
+                                @endif
+                            </section>
+
+                            @if($reservation->identity_verification_status === 'requires_resubmission')
+                                <section class="sb-confirm-group mt-4" aria-labelledby="identity-resubmit-title">
+                                    <h3 id="identity-resubmit-title">Resubmit identity images</h3>
+                                    <p>Replace the image requested by staff. You may replace the ID, the selfie, or both.</p>
+                                    <form method="POST" action="{{ route('customer.reservations.identity-resubmission', $reservation) }}" enctype="multipart/form-data" class="mt-3 space-y-3">
+                                        @csrf
+                                        <label class="block">Replacement Government-Issued ID (optional)
+                                            <input class="w-full" type="file" name="government_id" accept="image/jpeg,image/png,image/webp" capture="environment" data-resubmit-image="id">
+                                            <img class="mt-2 hidden max-h-48 rounded-lg border object-contain" alt="Replacement government ID preview" data-resubmit-preview="id">
+                                        </label>
+                                        @error('government_id')<small class="sb-check-error">{{ $message }}</small>@enderror
+                                        <label class="block">Replacement Customer Selfie (optional)
+                                            <input class="w-full" type="file" name="customer_selfie" accept="image/jpeg,image/png" capture="user" data-resubmit-image="selfie">
+                                            <img class="mt-2 hidden max-h-48 rounded-lg border object-contain" alt="Replacement selfie preview" data-resubmit-preview="selfie">
+                                        </label>
+                                        @error('customer_selfie')<small class="sb-check-error">{{ $message }}</small>@enderror
+                                        <label class="flex items-start gap-2"><input class="mt-1" type="checkbox" name="identity_consent" value="1" required>
+                                            <span>I consent to the secure storage and manual review of the replacement image(s).</span>
+                                        </label>
+                                        @error('identity_consent')<small class="sb-check-error">{{ $message }}</small>@enderror
+                                        <button class="sb-btn" type="submit">Submit replacement images</button>
+                                    </form>
+                                    <script>
+                                        document.querySelectorAll('[data-resubmit-image]').forEach(input => input.addEventListener('change', () => {
+                                            const preview = document.querySelector(`[data-resubmit-preview="${input.dataset.resubmitImage}"]`);
+                                            if (preview.dataset.objectUrl) URL.revokeObjectURL(preview.dataset.objectUrl);
+                                            const file = input.files && input.files[0];
+                                            if (!file) { preview.removeAttribute('src'); preview.classList.add('hidden'); return; }
+                                            preview.dataset.objectUrl = URL.createObjectURL(file);
+                                            preview.src = preview.dataset.objectUrl;
+                                            preview.classList.remove('hidden');
+                                        }));
+                                    </script>
+                                </section>
+                            @endif
+
                             <h3 class="sb-section-title">Reservation lifecycle</h3>
                             <ol class="sb-timeline">
                                 @foreach($lifecycle as $step)
