@@ -131,6 +131,18 @@
                                             gown in your reservation is free.</p>
                                     </div>
                                 </div>
+                                @if(count($unavailableRanges ?? []))
+                                    <div class="sb-setting-warning" aria-label="Unavailable vacation dates">
+                                        <strong>Unavailable dates · Boutique closure</strong>
+                                        <div class="flex flex-wrap gap-2 mt-2">
+                                            @foreach($unavailableRanges as $range)
+                                                <span class="rounded-full border border-[#c9a46a] bg-white/70 px-3 py-1 text-xs">
+                                                    {{ \Illuminate\Support\Carbon::parse($range['start'])->format('M d') }} – {{ \Illuminate\Support\Carbon::parse($range['end'])->format('M d, Y') }}{{ $range['description'] ? ' · '.$range['description'] : '' }}
+                                                </span>
+                                            @endforeach
+                                        </div>
+                                    </div>
+                                @endif
 
                                 <p class="sb-form-intro">All {{ $gownCount }} gown{{ $gownCount === 1 ? '' : 's' }}
                                     share these dates. Rental is up to {{ $maxRentalDays }} days, followed by a

@@ -9,6 +9,7 @@ use App\Models\Payment;
 use App\Models\Reservation;
 use App\Models\SystemSetting;
 use App\Models\User;
+use App\Models\VacationPeriod;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 
@@ -96,6 +97,41 @@ it('requires a government ID photo before submitting a customer reservation', fu
         ->assertSessionHasErrors('government_id');
 
     expect(Reservation::count())->toBe(0);
+});
+
+it('rejects direct reservation submissions that overlap an active vacation period', function () {
+    VacationPeriod::create([
+        'start_date' => today()->addDays(3)->toDateString(),
+        'end_date' => today()->addDays(4)->toDateString(),
+        'description' => 'Boutique closure',
+        'is_active' => true,
+    ]);
+    $data = array_replace($this->reservationData, [
+        'pickup_date' => today()->addDays(2)->toDateString(),
+        'return_date' => today()->addDays(3)->toDateString(),
+    ]);
+
+    $this->actingAs($this->customerUser)
+        ->withSession(['reservation_cart' => [$this->gown->id]])
+        ->from(route('customer.reserve'))
+        ->post(route('customer.reserve.store'), $data)
+        ->assertSessionHasErrors('pickup_date');
+
+    expect(Reservation::count())->toBe(0);
+});
+
+it('reports vacation dates as unavailable in the live customer availability check', function () {
+    VacationPeriod::create([
+        'start_date' => today()->addDays(2)->toDateString(),
+        'end_date' => today()->addDays(4)->toDateString(),
+        'is_active' => true,
+    ]);
+
+    $this->actingAs($this->customerUser)
+        ->getJson(route('customer.reserve.availability', $this->gown).'?pickup_date='.today()->addDays(2)->toDateString().'&return_date='.today()->addDays(3)->toDateString())
+        ->assertOk()
+        ->assertJsonPath('available', false)
+        ->assertJsonPath('reason', fn ($reason) => str_contains($reason, 'Reservations are unavailable'));
 });
 
 it('shows customer reservations in a clickable table and opens reservation details for staff', function () {
@@ -536,7 +572,7 @@ it('renders full customer history and employee edit forms inside their panels', 
         ->get(route('owner.employees'))
         ->assertOk()
         ->assertSee($employee->employee_code)
-        ->assertSee('sb-employee-edit-panel', false)
+        ->assertSee('employee-edit-1', false)
         ->assertSee('Save details');
 });
 

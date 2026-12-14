@@ -10,6 +10,7 @@ use App\Models\Payment;
 use App\Models\Reservation;
 use App\Models\SystemSetting;
 use App\Services\ReservationCart;
+use App\Services\VacationAvailability;
 use App\Services\VercelBlobStorage;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
@@ -153,6 +154,7 @@ class DashboardController extends Controller
             'maxRentalDays' => self::MAX_RENTAL_DAYS,
             'agreementVersion' => self::AGREEMENT_VERSION,
             'reservationSource' => $reservationSource,
+            'unavailableRanges' => VacationAvailability::unavailableRanges(),
         ]);
     }
 
@@ -193,6 +195,10 @@ class DashboardController extends Controller
         $pickup = Carbon::parse($data['pickup_date'])->startOfDay();
         $return = Carbon::parse($data['return_date'])->startOfDay();
         $days = $pickup->diffInDays($return);
+
+        if ($vacation = VacationAvailability::conflict($pickup, $return)) {
+            return response()->json(['available' => false, 'reason' => 'Reservations are unavailable during our closure from '.$vacation->start_date->format('M d, Y').' through '.$vacation->end_date->format('M d, Y').'.', 'summary' => null, 'rental_days' => $days + 1, 'conflicts' => []]);
+        }
 
         $gowns = Gown::whereIn('id', array_unique(array_merge([$gown->id], $data['gown_ids'] ?? [])))
             ->whereNull('archived_at')
@@ -275,6 +281,9 @@ class DashboardController extends Controller
         ]);
 
         $gownIds = array_values(array_unique(array_map('intval', $data['gown_ids'] ?? [])));
+        if ($vacation = VacationAvailability::conflict($data['pickup_date'], $data['return_date'])) {
+            throw ValidationException::withMessages(['pickup_date' => 'Reservations are unavailable during our closure from '.$vacation->start_date->format('M d, Y').' through '.$vacation->end_date->format('M d, Y').'. Please choose dates outside this period.']);
+        }
         $reservationSource = $data['reservation_source'] ?? 'cart';
         if ($reservationSource === 'single' && count($gownIds) !== 1) {
             throw ValidationException::withMessages([
@@ -327,6 +336,9 @@ class DashboardController extends Controller
 
         try {
             $reservation = DB::transaction(function () use ($request, $gowns, $customer, $user, $data, $measurements, $lateFeePerDay, $idPath) {
+                if ($vacation = VacationAvailability::conflict($data['pickup_date'], $data['return_date'])) {
+                    throw ValidationException::withMessages(['pickup_date' => 'Reservations are unavailable during our closure from '.$vacation->start_date->format('M d, Y').' through '.$vacation->end_date->format('M d, Y').'. Please choose dates outside this period.']);
+                }
                 // Reload every cart gown with a row lock so two customers cannot
                 // grab the same gown for overlapping dates at the same moment.
                 $lockedGowns = Gown::whereIn('id', $gowns->pluck('id'))

@@ -20,6 +20,7 @@ use App\Models\SystemSetting;
 use App\Models\User;
 use App\Services\ReservationCart;
 use App\Services\VercelBlobStorage;
+use App\Services\VacationAvailability;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -117,6 +118,9 @@ class ManagementController extends Controller
         $pickup = Carbon::parse($data['pickup_date'])->startOfDay();
         $return = Carbon::parse($data['return_date'])->startOfDay();
         $days = $pickup->diffInDays($return) + 1;
+        if ($vacation = VacationAvailability::conflict($pickup, $return)) {
+            return response()->json(['available' => false, 'reason' => 'Reservations are unavailable during our closure from '.$vacation->start_date->format('M d, Y').' through '.$vacation->end_date->format('M d, Y').'.', 'summary' => null, 'rental_days' => $days, 'conflicts' => []]);
+        }
         if ($days > CustomerReservationController::MAX_RENTAL_DAYS) {
             return response()->json([
                 'available' => false,
@@ -228,6 +232,9 @@ class ManagementController extends Controller
             'payment_amount' => ['required', 'numeric', 'gt:0'],
             'payment_method' => ['required', Rule::in(['cash'])],
         ]);
+        if ($vacation = VacationAvailability::conflict($data['pickup_date'], $data['return_date'])) {
+            throw ValidationException::withMessages(['pickup_date' => 'Reservations are unavailable during our closure from '.$vacation->start_date->format('M d, Y').' through '.$vacation->end_date->format('M d, Y').'.']);
+        }
         if (Carbon::parse($data['return_date'])->gt(Carbon::parse($data['pickup_date'])->addDays(CustomerReservationController::MAX_RENTAL_DAYS - 1))) {
             throw ValidationException::withMessages(['return_date' => 'A gown may be rented for up to '.CustomerReservationController::MAX_RENTAL_DAYS.' days from its pickup date.']);
         }
@@ -266,6 +273,9 @@ class ManagementController extends Controller
         $idPath = app(VercelBlobStorage::class)->store($request->file('government_id'), 'government-ids', 'private');
         try {
             $reservation = DB::transaction(function () use ($request, $data, $gownIds, $customer, $idPath, $measurements, $lateFeePerDay) {
+                if ($vacation = VacationAvailability::conflict($data['pickup_date'], $data['return_date'])) {
+                    throw ValidationException::withMessages(['pickup_date' => 'Reservations are unavailable during our closure from '.$vacation->start_date->format('M d, Y').' through '.$vacation->end_date->format('M d, Y').'.']);
+                }
                 $gowns = Gown::whereIn('id', $gownIds)->lockForUpdate()->get();
                 if ($gowns->count() !== count(array_unique($gownIds))) {
                     throw ValidationException::withMessages(['gown_ids' => 'One of the selected gowns could not be found.']);
@@ -721,6 +731,12 @@ class ManagementController extends Controller
             if ($datesChanged && $pickupDate->lt(today()->startOfDay())) {
                 throw ValidationException::withMessages([
                     'pickup_date' => 'Updated reservation dates must be today or later.',
+                ]);
+            }
+
+            if ($datesChanged && ($vacation = VacationAvailability::conflict($pickupDate, $returnDate))) {
+                throw ValidationException::withMessages([
+                    'pickup_date' => 'Reservations are unavailable during our closure from '.$vacation->start_date->format('M d, Y').' through '.$vacation->end_date->format('M d, Y').'.',
                 ]);
             }
 

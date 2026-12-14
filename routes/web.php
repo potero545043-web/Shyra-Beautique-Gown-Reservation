@@ -10,6 +10,7 @@ use App\Http\Controllers\InventoryReportController;
 use App\Http\Controllers\ManagementController;
 use App\Http\Controllers\NotificationController as StaffNotificationController;
 use App\Http\Controllers\Owner\DashboardController as OwnerDashboardController;
+use App\Http\Controllers\Owner\VacationPeriodController;
 use App\Http\Controllers\ProfileController;
 use App\Models\Gown;
 use Illuminate\Support\Facades\Route;
@@ -91,6 +92,12 @@ Route::middleware(['auth', 'role:owner'])
         Route::get('/reports', [ManagementController::class, 'reports'])->name('reports');
         Route::get('/settings', [ManagementController::class, 'settings'])->name('settings');
         Route::put('/settings', [ManagementController::class, 'saveSettings'])->name('settings.save');
+        Route::get('/vacations', [VacationPeriodController::class, 'index'])->name('vacations');
+        Route::post('/vacations/conflicts', [VacationPeriodController::class, 'conflicts'])->name('vacations.conflicts');
+        Route::post('/vacations', [VacationPeriodController::class, 'store'])->name('vacations.store');
+        Route::put('/vacations/{vacation}', [VacationPeriodController::class, 'update'])->name('vacations.update');
+        Route::patch('/vacations/{vacation}/toggle', [VacationPeriodController::class, 'toggle'])->name('vacations.toggle');
+        Route::delete('/vacations/{vacation}', [VacationPeriodController::class, 'destroy'])->name('vacations.destroy');
 
         Route::resource('categories', CategoryController::class);
         Route::patch('/categories/{category}/toggle-status', [CategoryController::class, 'toggleStatus'])->name('categories.toggle-status');

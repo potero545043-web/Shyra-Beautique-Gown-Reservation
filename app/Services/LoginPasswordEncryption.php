@@ -71,6 +71,11 @@ class LoginPasswordEncryption
         } else {
             $path = config('security.login_password_private_key_path');
 
+            if (!str_starts_with($path, '/') && !str_starts_with($path, '\\')
+                && preg_match('/^[A-Za-z]:[\/\\\\]/', $path) !== 1) {
+                $path = base_path($path);
+            }
+
             if (!is_file($path)) {
                 return null;
             }

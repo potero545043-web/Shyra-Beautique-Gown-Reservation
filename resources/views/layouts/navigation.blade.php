@@ -16,6 +16,7 @@
                 ['Overview', 'owner.dashboard', 'grid'],
                 ['Catalog', 'owner.catalog', 'dress'],
                 ['Reservations', 'owner.reservations', 'calendar'],
+                ['Vacation dates', 'owner.vacations', 'calendar'],
                 ['Rentals & returns', 'owner.rentals', 'calendar'],
             ],
             'BUSINESS' => [
